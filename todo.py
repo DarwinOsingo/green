@@ -1,78 +1,99 @@
-#!/usr/bin/env python3
-import click
 import os
+import json
+from datetime import datetime
 
-DATA_FILE = os.path.expanduser("~/.todo_cli.txt")
-DELIM = "||"
+DATA_FILE = "tasks.json"
 
-def load_data():
+
+def load_tasks():
     if not os.path.exists(DATA_FILE):
-        return 1, {}
-    with open(DATA_FILE, "r") as f:
-        lines = [ln.rstrip("\n") for ln in f]
-    if not lines:
-        return 1, {}
+        return {}, 1
     try:
-        latest = int(lines[0])
-    except ValueError:
-        raise RuntimeError("Corrupted todo file: first line must be integer")
-    tasks = {}
-    for line in lines[1:]:
-        if DELIM in line:
-            tid_str, text = line.split(DELIM, 1)
-            try:
-                tid = int(tid_str)
-            except ValueError:
-                continue
-            tasks[tid] = text
-    return latest, tasks
+        with open(DATA_FILE, "r") as f:
+            data = json.load(f)
+            return data.get("tasks", {}), data.get("latest_id", 1)
+    except json.JSONDecodeError:
+        print("Corrupted tasks file. Starting fresh.")
+        return {}, 1
 
-def save_data(latest, tasks):
+
+def save_tasks(tasks, latest_id):
     with open(DATA_FILE, "w") as f:
-        f.write(str(latest) + "\n")
-        for tid, text in sorted(tasks.items()):
-            f.write(f"{tid}{DELIM}{text}\n")
+        json.dump({"tasks": tasks, "latest_id": latest_id}, f, indent=4)
 
-@click.group()
-def cli():
-    """Simple CLI todo app."""
-    pass
 
-@cli.command("list")
-def list_tasks():
-    """List all tasks."""
-    latest, tasks = load_data()
+def print_tasks(tasks):
     if not tasks:
-        click.echo("No tasks yet.")
+        print("No tasks yet.")
         return
-    click.echo("Your tasks:")
-    for tid, text in sorted(tasks.items()):
-        click.echo(f"[{tid}] {text}")
 
-@cli.command("add")
-@click.argument("task_text", nargs=-1)
-def add_task(task_text):
-    """Add a new task."""
-    text = " ".join(task_text).strip()
+    print("\nYour Tasks")
+    print("----------")
+    for tid, info in tasks.items():
+        print(f"{tid}. {info['text']}  ({info['created']})")
+    print()
+
+
+def add_task(tasks, latest_id):
+    text = input("Enter task description: ").strip()
     if not text:
-        click.echo("Cannot add empty task.")
-        return
-    latest, tasks = load_data()
-    tasks[latest] = text
-    click.echo(f"Added task {latest}: {text}")
-    save_data(latest + 1, tasks)
+        print("Empty task discarded.")
+        return latest_id
 
-@cli.command("done")
-@click.argument("task_id", type=int)
-def remove_task(task_id):
-    """Delete a task by ID."""
-    latest, tasks = load_data()
-    if task_id not in tasks:
-        click.echo(f"No task with ID {task_id}.")
-        return
-    removed = tasks.pop(task_id)
-    click.echo(f"Removed task {task_id}: {removed}")
-    save_data(latest, tasks)
+    tasks[str(latest_id)] = {
+        "text": text,
+        "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+    print(f"Added task {latest_id}.")
+    return latest_id + 1
 
-if __name__ == "__main__":
-    cli()
+
+def delete_task(tasks):
+    if not tasks:
+        print("Nothing to delete.")
+        return
+
+    print_tasks(tasks)
+    try:
+        to_remove = input("Enter ID to delete: ").strip()
+        if to_remove not in tasks:
+            print("Invalid ID.")
+            return
+    except ValueError:
+        print("Invalid input.")
+        return
+
+    removed = tasks.pop(to_remove)
+    print(f"Deleted: {removed['text']}")
+
+
+# MAIN LOOP
+tasks, latest_id = load_tasks()
+
+while True:
+    print("\nMenu:")
+    print("1. Add task")
+    print("2. View tasks")
+    print("3. Delete task")
+    print("4. Quit")
+
+    choice = input("Pick an option: ").strip()
+
+    if choice == "1":
+        latest_id = add_task(tasks, latest_id)
+        save_tasks(tasks, latest_id)
+
+    elif choice == "2":
+        print_tasks(tasks)
+
+    elif choice == "3":
+        delete_task(tasks)
+        save_tasks(tasks, latest_id)
+
+    elif choice == "4":
+        print("Goodbye.")
+        save_tasks(tasks, latest_id)
+        break
+
+    else:
+        print("Invalid choice.") 
